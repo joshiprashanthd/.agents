@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Print the top-level directory the pj-explore scripts use: the current
+# directory's git working tree, or the current directory itself when it is
+# not inside one. Exploration is read-only and makes no commits, so it needs
+# no repository; the git root only keeps the workspace in one stable place.
+# A caller that means a different tree says so with the scripts' -C DIR,
+# which they apply (cd) before calling this.
+#
+# Usage: sdd-repo
+set -euo pipefail
+git rev-parse --show-toplevel 2>/dev/null || pwd
