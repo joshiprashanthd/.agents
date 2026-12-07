@@ -1,0 +1,264 @@
+diff --git a/test/bucket_create.sh b/test/bucket_create.sh
+index 2e8b7d0a7..82557b544 100755
+--- a/test/bucket_create.sh
++++ b/test/bucket_create.sh
+@@ -8,7 +8,7 @@
+ # will be governed by the Apache License, Version 2.0, included in the file
+ # licenses/APL2.txt.
+ 
+-Site=http://127.0.0.1:8091/pools/default/buckets
++Site=http://127.0.0.1:${CB_PORT:-8091}/pools/default/buckets
+ Auth=Administrator:password
+ bucket=(customer orders product purchase review shellTest)
+ q=${1:-250}
+@@ -44,7 +44,7 @@ mkdir data/dimestore/review
+ mkdir data/dimestore/purchase
+ cd ../
+ 
+-UsersSite=http://localhost:8091/settings/rbac/users/local/
++UsersSite=http://localhost:${CB_PORT:-8091}/settings/rbac/users/local/
+ for i in "${bucket[@]}"
+ do
+   Id=${i}owner
+diff --git a/test/bucket_delete.sh b/test/bucket_delete.sh
+index ddaf85bc5..352291235 100755
+--- a/test/bucket_delete.sh
++++ b/test/bucket_delete.sh
+@@ -8,7 +8,7 @@
+ # will be governed by the Apache License, Version 2.0, included in the file
+ # licenses/APL2.txt.
+ 
+-Site=http://127.0.0.1:8091/pools/default/buckets/
++Site=http://127.0.0.1:${CB_PORT:-8091}/pools/default/buckets/
+ Auth=Administrator:password
+ bucket=(customer orders product purchase review shellTest)
+ 
+@@ -21,7 +21,7 @@ cd filestore
+ rm -rf data/
+ cd ../
+ 
+-UserSite=http://localhost:8091/settings/rbac/users/local/
++UserSite=http://localhost:${CB_PORT:-8091}/settings/rbac/users/local/
+ for i in "${bucket[@]}"
+ do
+ Id=${i}owner
+diff --git a/test/gsi/exportval.sh b/test/gsi/exportval.sh
+index 41ce0d686..9768d8017 100755
+--- a/test/gsi/exportval.sh
++++ b/test/gsi/exportval.sh
+@@ -8,10 +8,10 @@
+ # will be governed by the Apache License, Version 2.0, included in the file
+ # licenses/APL2.txt.
+ 
+-export NS_SERVER_CBAUTH_URL="http://127.0.0.1:8091/_cbauth"
++export NS_SERVER_CBAUTH_URL="http://127.0.0.1:${CB_PORT:-8091}/_cbauth"
+ export NS_SERVER_CBAUTH_USER="Administrator"
+ export NS_SERVER_CBAUTH_PWD="password"
+-export NS_SERVER_CBAUTH_RPC_URL="http://127.0.0.1:8091/cbauth-demo"
+-export CBAUTH_REVRPC_URL="http://Administrator:password@127.0.0.1:8091/cbq-engine"
++export NS_SERVER_CBAUTH_RPC_URL="http://127.0.0.1:${CB_PORT:-8091}/cbauth-demo"
++export CBAUTH_REVRPC_URL="http://Administrator:password@127.0.0.1:${CB_PORT:-8091}/${CB_REVRPC_LABEL:-cbq-engine}"
+ export CBAUTH_TLS_CONFIG="{}"
+ export GSI_TEST=true
+diff --git a/test/gsi/json.go b/test/gsi/json.go
+index f40130212..b433d2a32 100644
+--- a/test/gsi/json.go
++++ b/test/gsi/json.go
+@@ -74,7 +74,11 @@ var Subpath_advise = []string{"indexes", "covering_indexes"}
+ 
+ func init() {
+ 
+-	Pool_CBS = server.GetIP(true) + ":8091/"
++	port := os.Getenv("CB_PORT")
++	if port == "" {
++		port = "8091"
++	}
++	Pool_CBS = server.GetIP(true) + ":" + port + "/"
+ 
+ 	logger, _ := log_resolver.NewLogger("golog")
+ 	logging.SetLogger(logger)
+diff --git a/test/gsi/runtest.sh b/test/gsi/runtest.sh
+index 874993e1f..96b6274ac 100755
+--- a/test/gsi/runtest.sh
++++ b/test/gsi/runtest.sh
+@@ -25,28 +25,29 @@ then
+ else
+   TEST=$1
+ fi
+-Site=http://127.0.0.1:8091/pools/nodes/
++Site=http://127.0.0.1:${CB_PORT:-8091}/pools/nodes/
+ Auth=Administrator:password
+ 
+ # Source shared functions
+ source "$(dirname "$0")/../../build_util.sh"
+ OPENSSL_VERSION=$(get_openssl_version)
+ 
+-export CGO_CFLAGS="-I$GOPATH/src/github.com/couchbase/eventing-ee/evaluator/worker/include -I$GOPATH/src/github.com/couchbase/sigar/include -I$GOPATH/src/couchbasedeps/openssl/$OPENSSL_VERSION/include $CGO_CFLAGS"
+-export CGO_LDFLAGS="-L$GOPATH/lib $CGO_LDFLAGS"
+-export LD_LIBRARY_PATH=$GOPATH/lib:$LD_LIBRARY_PATH
++CB_ROOT=${CB_ROOT:-$HOME/Workspace/Couchbase_Ponyo}
++export CGO_CFLAGS="-I$CB_ROOT/goproj/src/github.com/couchbase/eventing-ee/evaluator/worker/include -I$CB_ROOT/sigar/include -I$CB_ROOT/build/tlm/deps/openssl.exploded/include"
++export CGO_LDFLAGS="-L$CB_ROOT/install/lib -Wl,-rpath,$CB_ROOT/install/lib"
++export LD_LIBRARY_PATH=$CB_ROOT/install/lib:${LD_LIBRARY_PATH}
+ if [[ `uname` == "Darwin" ]]
+ then
+   export DYLD_LIBRARY_PATH=${LD_LIBRARY_PATH}
+-  export JSEVALUATOR_PATH="/Applications/Couchbase Server.app/Contents/Resources/couchbase-core/bin"
++  export JSEVALUATOR_PATH="${CB_BIN:-$CB_ROOT/install/bin}"
+ elif [[ "Linux" = `uname` ]]
+ then
+-  export JSEVALUATOR_PATH="/opt/couchbase/bin"
++  export JSEVALUATOR_PATH="${CB_BIN:-/opt/couchbase/bin}"
+ fi
+ 
+ go clean -testcache
+ 
+-cd $GOPATH/src/github.com/couchbase/query/test/gsi
++cd "$(dirname "$0")"
+ i=test_cases/$TEST
+ source ./exportval.sh
+ cd $i
+@@ -55,12 +56,12 @@ then
+     dir=`pwd`
+     if [[ `uname` == "Darwin" ]]
+     then
+-      /Applications/Couchbase\ Server.app/Contents/Resources/couchbase-core/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
+-      /Applications/Couchbase\ Server.app/Contents/Resources/couchbase-core/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
++      "${CB_BIN:-$CB_ROOT/install/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
++      "${CB_BIN:-$CB_ROOT/install/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
+     elif [[ `uname` == "Linux" ]]
+     then
+-      /opt/couchbase/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
+-      /opt/couchbase/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
++      "${CB_BIN:-/opt/couchbase/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
++      "${CB_BIN:-/opt/couchbase/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
+     fi
+ fi
+ if [[ $TEST == "natural" ]]
+diff --git a/test/gsi/runtests.sh b/test/gsi/runtests.sh
+index baea18f59..8b41e3b28 100755
+--- a/test/gsi/runtests.sh
++++ b/test/gsi/runtests.sh
+@@ -22,20 +22,21 @@ done
+ set -- $args
+ 
+ failed=""
+-Site=http://127.0.0.1:8091/pools/nodes/
++Site=http://127.0.0.1:${CB_PORT:-8091}/pools/nodes/
+ Auth=Administrator:password
+ 
+ # Source shared functions
+ source "$(dirname "$0")/../../build_util.sh"
+ OPENSSL_VERSION=$(get_openssl_version)
+ 
+-export CGO_CFLAGS="-I$GOPATH/src/github.com/couchbase/eventing-ee/evaluator/worker/include -I$GOPATH/src/github.com/couchbase/sigar/include -I$GOPATH/src/couchbasedeps/openssl/$OPENSSL_VERSION/include $CGO_CFLAGS"
+-export CGO_LDFLAGS="-L$GOPATH/lib ${CGO_LDFLAGS}"
+-export LD_LIBRARY_PATH=$GOPATH/lib:${LD_LIBRARY_PATH}
++CB_ROOT=${CB_ROOT:-$HOME/Workspace/Couchbase_Ponyo}
++export CGO_CFLAGS="-I$CB_ROOT/goproj/src/github.com/couchbase/eventing-ee/evaluator/worker/include -I$CB_ROOT/sigar/include -I$CB_ROOT/build/tlm/deps/openssl.exploded/include"
++export CGO_LDFLAGS="-L$CB_ROOT/install/lib -Wl,-rpath,$CB_ROOT/install/lib"
++export LD_LIBRARY_PATH=$CB_ROOT/install/lib:${LD_LIBRARY_PATH}
+ 
+ go clean -testcache
+ 
+-cd $GOPATH/src/github.com/couchbase/query/test/gsi
++cd "$(dirname "$0")"
+ for i in test_cases/*
+ do
+     if [[ $skiptests =~ (^|[[:space:]])"$i"($|[[:space:]]) ]] ; then
+@@ -52,18 +53,18 @@ do
+     dir=`pwd`
+     if [[ `uname` == "Darwin" ]] ; then
+         if [[ $i == "test_cases/vector_search" ]] ; then
+-            /Applications/Couchbase\ Server.app/Contents/Resources/couchbase-core/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
+-            /Applications/Couchbase\ Server.app/Contents/Resources/couchbase-core/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
++            "${CB_BIN:-$CB_ROOT/install/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
++            "${CB_BIN:-$CB_ROOT/install/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
+         fi
+-        export JSEVALUATOR_PATH="/Applications/Couchbase Server.app/Contents/Resources/couchbase-core/bin"
++        export JSEVALUATOR_PATH="${CB_BIN:-$CB_ROOT/install/bin}"
+         (go test -exec "env LD_LIBRARY_PATH=${LD_LIBRARY_PATH} DYLD_LIBRARY_PATH=${LD_LIBRARY_PATH}" $verbose -p 1 -tags enterprise,udf_query ./... $* 2>&1) | grep -v "\[Info\]" | grep -v "\[Warn\]" | grep -v "Index inst \: \[partitions\]"
+         rc=${PIPESTATUS[0]}
+     else
+         if [[ $i == "test_cases/vector_search" ]] ; then
+-            /opt/couchbase/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
+-            /opt/couchbase/bin/cbimport json -c couchbase://127.0.0.1 -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
++            "${CB_BIN:-/opt/couchbase/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/product_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport.out
++            "${CB_BIN:-/opt/couchbase/bin}"/cbimport json -c http://127.0.0.1:${CB_PORT:-8091} -u Administrator -p password -b product -g %docKey% -d file://${dir}/sparse_export.json -f list --scope-collection-exp %my_scope%.%my_collection% > ${dir}/cbimport_sparse.out
+         fi
+-        export JSEVALUATOR_PATH="/opt/couchbase/bin"
++        export JSEVALUATOR_PATH="${CB_BIN:-/opt/couchbase/bin}"
+         (go test $verbose -p 1 -tags enterprise,udf_query ./... $* 2>&1) | grep -v "\[Info\]" | grep -v "\[Warn\]" | grep -v "Index inst \: \[partitions\]"
+         rc=${PIPESTATUS[0]}
+     fi
+diff --git a/test/gsi/test_cases/xattrs/xattr.go b/test/gsi/test_cases/xattrs/xattr.go
+index afce84d93..e0c5cede0 100644
+--- a/test/gsi/test_cases/xattrs/xattr.go
++++ b/test/gsi/test_cases/xattrs/xattr.go
+@@ -9,6 +9,7 @@
+ package xattrs
+ 
+ import (
++	"os"
+ 	"testing"
+ 	"time"
+ 
+@@ -34,12 +35,21 @@ func runMatch(filename string, prepared, explain bool, qc *gsi.MockServer, t *te
+ 
+ func gocb_SetupXattr() {
+ 
+-	cluster, _ := gocb.Connect(gsi.Pool_CBS, gocb.ClusterOptions{
++	// gocb maps only port 8091 to the default data port, so a cluster on
++	// other ports (e.g. cluster_run) needs the data port spelled out.
++	connStr := gsi.Pool_CBS
++	if kvPort := os.Getenv("CB_KV_PORT"); kvPort != "" {
++		connStr = "couchbase://127.0.0.1:" + kvPort
++	}
++	cluster, err := gocb.Connect(connStr, gocb.ClusterOptions{
+ 		Authenticator: gocb.PasswordAuthenticator{
+ 			Username: gsi.Username,
+ 			Password: gsi.Password,
+ 		},
+ 	})
++	if err != nil {
++		panic(err)
++	}
+ 
+ 	bucket := cluster.Bucket("product")
+ 
+diff --git a/test/runAlltest.sh b/test/runAlltest.sh
+index e305e178f..509f334b0 100755
+--- a/test/runAlltest.sh
++++ b/test/runAlltest.sh
+@@ -47,9 +47,10 @@ cd "$TESTDIR"
+ source "$TESTDIR/../build_util.sh"
+ OPENSSL_VERSION=$(get_openssl_version)
+ 
+-export CGO_CFLAGS="-I$GOPATH/src/github.com/couchbase/eventing-ee/evaluator/worker/include  -I$GOPATH/src/github.com/couchbase/sigar/include -I$GOPATH/src/couchbasedeps/openssl/$OPENSSL_VERSION/include $CGO_CFLAGS"
+-export CGO_LDFLAGS="-L$GOPATH/lib ${CGO_LDFLAGS}"
+-export LD_LIBRARY_PATH=$GOPATH/lib:${LD_LIBRARY_PATH}
++CB_ROOT=${CB_ROOT:-$HOME/Workspace/Couchbase_Ponyo}
++export CGO_CFLAGS="-I$CB_ROOT/goproj/src/github.com/couchbase/eventing-ee/evaluator/worker/include -I$CB_ROOT/sigar/include -I$CB_ROOT/build/tlm/deps/openssl.exploded/include"
++export CGO_LDFLAGS="-L$CB_ROOT/install/lib -Wl,-rpath,$CB_ROOT/install/lib"
++export LD_LIBRARY_PATH=$CB_ROOT/install/lib:${LD_LIBRARY_PATH}
+ 
+ 
+ go clean -testcache
+diff --git a/test/runSingleTest.sh b/test/runSingleTest.sh
+index be1726de3..6e70f7d04 100755
+--- a/test/runSingleTest.sh
++++ b/test/runSingleTest.sh
+@@ -50,9 +50,10 @@ fi
+ source "$(dirname "$0")/../build_util.sh"
+ OPENSSL_VERSION=$(get_openssl_version)
+ 
+-export CGO_CFLAGS="-I$GOPATH/src/github.com/couchbase/eventing-ee/evaluator/worker/include  -I$GOPATH/src/github.com/couchbase/sigar/include -I$GOPATH/src/couchbasedeps/openssl/$OPENSSL_VERSION/include $CGO_CFLAGS"
+-export CGO_LDFLAGS="-L$GOPATH/lib ${CGO_LDFLAGS}"
+-export LD_LIBRARY_PATH=$GOPATH/lib:${LD_LIBRARY_PATH}
++CB_ROOT=${CB_ROOT:-$HOME/Workspace/Couchbase_Ponyo}
++export CGO_CFLAGS="-I$CB_ROOT/goproj/src/github.com/couchbase/eventing-ee/evaluator/worker/include -I$CB_ROOT/sigar/include -I$CB_ROOT/build/tlm/deps/openssl.exploded/include"
++export CGO_LDFLAGS="-L$CB_ROOT/install/lib -Wl,-rpath,$CB_ROOT/install/lib"
++export LD_LIBRARY_PATH=$CB_ROOT/install/lib:${LD_LIBRARY_PATH}
+ 
+ go clean -testcache
+ 
